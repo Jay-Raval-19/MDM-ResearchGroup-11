@@ -1,19 +1,3 @@
-"""Step 13 pilot: do Prithvi's units show ratio-type spectral fingerprints beyond what
-untrained copies of the same architecture show?
-
-For each model (trained, plus random-init copies), every tile is run with each of the
-12 single-band edits (x e^+-0.05, in reflectance space). Activations at the chosen
-layers are collected for a fixed sample of valid tokens, and each token gets an
-elasticity vector for every neuron and for the top 50 principal directions of each
-layer. Units are scored with the battery's criteria (best class, direction, ratio
-residual, magnitude, margin) against the PROVISIONAL thresholds.
-
-    python scripts/pilot.py                                   # tiny-TL, all 12 layers, all tiles
-    python scripts/pilot.py --variant 300m-tl --layers 0 3 6 9 12 15 18 21 23 --max-tiles 500
-    python scripts/pilot.py --out runs/step13_pilot --report-only
-
-Writes <out>/{summary.md, counts.csv, counts.png, units_<model>.npz}.
-"""
 import argparse
 import csv
 import json
@@ -28,24 +12,20 @@ import torch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-sys.stdout.reconfigure(encoding="utf-8")  # the Windows console default (cp1252) can't print ≥ or ±
+sys.stdout.reconfigure(encoding="utf-8")
 
-from rndvi.bands import BANDS, edit, normalize  # noqa: E402
-from rndvi.battery import alignment_cosines, magnitude, ratio_residual  # noqa: E402
-from rndvi.config import DATA_ROOT, RUNS_DIR, THRESHOLDS  # noqa: E402
-from rndvi.prithvi import load_prithvi, patch_spectra, token_activations, valid_patches  # noqa: E402
+from rndvi.bands import BANDS, edit, normalize
+from rndvi.battery import alignment_cosines, magnitude, ratio_residual
+from rndvi.config import DATA_ROOT, RUNS_DIR, THRESHOLDS
+from rndvi.prithvi import load_prithvi, patch_spectra, token_activations, valid_patches
 
 EPS = 0.05
 N_PCS = 50
 LOOSE = {"direction": 0.80, "ratio_residual": 0.15}
-UNIT_CHUNK = 256  # score units in chunks to bound memory on wide models
+UNIT_CHUNK = 256
 
 
 def sample_tokens(valid: np.ndarray, k: int, rng) -> np.ndarray:
-    """Up to k random valid token indices per tile, as a 1-D object array of int arrays.
-
-    Built element by element: np.array(list_of_arrays, dtype=object) turns into a 2-D
-    object array when every tile has exactly k tokens, which breaks fancy indexing."""
     out = np.empty(len(valid), dtype=object)
     for i, v in enumerate(valid):
         idx = np.flatnonzero(v)
@@ -57,13 +37,11 @@ def load_tiles(tile_dir: Path, max_tiles: int | None):
     rows = list(csv.DictReader(open(tile_dir / "manifest.csv")))[:max_tiles]
     tiles = np.stack([rasterio.open(tile_dir / r["file"]).read().astype(np.float32) for r in rows])
     dates = np.array([[int(r["year"]), int(r["doy"])] for r in rows], dtype=float)
-    locs = np.array([[float(r["lon"]), float(r["lat"])] for r in rows])  # inference.py order (lon, lat)
+    locs = np.array([[float(r["lon"]), float(r["lat"])] for r in rows])
     return tiles, dates, locs
 
 
 class LazyTiles:
-    """Tiles read from disk on demand, for datasets too large to hold in memory. Supports the indexing the
-    scripts use (tiles[i], tiles[slice], tiles[index array]) and returns float32 arrays like load_tiles."""
 
     def __init__(self, files):
         self.files = list(files)
@@ -83,9 +61,6 @@ class LazyTiles:
 
 
 def load_sets(names, lazy: bool | None = None):
-    """load_tiles for one or more datasets under DATA_ROOT/hls (e.g. pilot, y2022, offseason), concatenated,
-    plus their manifest rows, each tagged with its dataset name in r["set"]. Above 4,000 tiles (or with
-    lazy=True) tiles are read from disk on demand instead of loaded at once."""
     rows = []
     for n in names:
         rows += [{**r, "set": n} for r in csv.DictReader(open(DATA_ROOT / "hls" / n / "manifest.csv"))]
@@ -100,7 +75,6 @@ def load_sets(names, lazy: bool | None = None):
 
 
 def collect(model, tiles, dates, locs, token_idx, layers, batch, normalizer=normalize):
-    """Base activations (S, U) and elasticities (S, U, 6) per layer, for the sampled tokens."""
     base = {l: [] for l in layers}
     elas = {l: [] for l in layers}
     for s in range(0, len(tiles), batch):
@@ -126,12 +100,11 @@ def collect(model, tiles, dates, locs, token_idx, layers, batch, normalizer=norm
 
 
 def score_units(e, values, spectra):
-    """Per-unit verdict fields from elasticities e (S, U, 6) and activations (S, U)."""
     parts = []
     for u0 in range(0, e.shape[1], UNIT_CHUNK):
         names, cos = alignment_cosines(e[:, u0:u0 + UNIT_CHUNK], spectra=spectra)
         parts.append(np.abs(np.median(cos, axis=0)))
-    M = np.concatenate(parts)  # (U, C)
+    M = np.concatenate(parts)
     order = np.argsort(-M, axis=1)
     best, second = order[:, 0], order[:, 1]
     rows = np.arange(M.shape[0])
@@ -162,7 +135,6 @@ def table_row(model: str, layer: int, basis: str, sc: dict) -> dict:
 
 
 def rows_from_saved(model: str, path: Path, layers) -> list[dict]:
-    """Rebuild a finished model's table rows from its units_<model>.npz (used when resuming)."""
     s = np.load(path)
     return [table_row(model, l, basis, {k: s[f"L{l}_{basis}_{k}"] for k in ("best", "strict", "loose")})
             for l in layers for basis in ("neurons", "pcs")]
@@ -185,7 +157,7 @@ def run(args):
     table = []
     for name, seed in models:
         done_path = out / f"units_{name}.npz"
-        if done_path.exists():  # resume: this model finished in an earlier run
+        if done_path.exists():
             table += rows_from_saved(name, done_path, args.layers)
             print(f"  {name}: already done, loaded saved results", flush=True)
             continue
@@ -207,7 +179,7 @@ def run(args):
                     saved[f"L{l}_{basis}_{k}"] = v
         tmp = out / f"units_{name}.tmp.npz"
         np.savez_compressed(tmp, **saved)
-        tmp.replace(done_path)  # atomic: a half-written file never counts as "done"
+        tmp.replace(done_path)
         del base, elas
         print(f"  {name}: done in {time.time() - t0:.0f} s", flush=True)
 
@@ -217,8 +189,6 @@ def run(args):
         w.writerows(table)
     report(out)
 
-
-# ---------------------------------------------------------------- reporting
 
 def report(out: Path):
     meta = json.loads((out / "meta.json").read_text())
@@ -288,12 +258,11 @@ def report(out: Path):
 
 
 def plot_pairs(out, counts, randoms, variant, top=8):
-    """Bar chart and CSV: which band pairs the loose ratio-type units read, trained vs random-init."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     pairs = [p for p, _ in counts["trained"].most_common(top)]
-    for m in randoms:  # also show pairs common in random nets but rare in the trained one
+    for m in randoms:
         pairs += [p for p, _ in counts[m].most_common(3) if p not in pairs]
     trained = np.array([counts["trained"][p] for p in pairs])
     rnd = np.array([[counts[m][p] for p in pairs] for m in randoms])
@@ -353,7 +322,7 @@ def main():
     if args.eps:
         EPS = args.eps
     args.out = args.out or RUNS_DIR / ("step13_pilot" if args.variant == "tiny-tl" else f"step13_pilot_{args.variant}")
-    if args.eps:  # keep sweep runs in their own folders
+    if args.eps:
         args.out = args.out.with_name(args.out.name + f"_eps{args.eps}")
     report(args.out) if args.report_only else run(args)
 

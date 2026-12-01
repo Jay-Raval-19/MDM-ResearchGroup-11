@@ -1,4 +1,3 @@
-"""Minimal test runner so the suite works without pytest installed."""
 import importlib.util
 import sys
 import traceback

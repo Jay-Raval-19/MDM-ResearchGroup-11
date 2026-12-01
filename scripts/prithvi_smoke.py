@@ -1,18 +1,3 @@
-"""Step 7 smoke test: does Prithvi-EO-2.0-tiny-TL run, and does our wrapper behave?
-
-1. Runs the official inference.py demo on the four example tiles. This is the vendor's
-   own script, run as a subprocess and reported rather than asserted: on torch 2.11 it
-   exits 1 at its `torch.Tensor(..., device=device)` legacy constructor, which newer
-   torch rejects for cuda. That is a bug in the shipped demo, not in this repo, and the
-   summary records the exit code and traceback instead of hiding or fixing it.
-2. Loads the model single-date through rndvi.prithvi and checks shapes, that a
-   random-init copy differs, that an identity splice changes nothing, and that
-   single-date masked reconstruction works far better than random init. These are the
-   checks that gate the rest of the project.
-Writes runs/step07_smoke/summary.md.
-
-    C:\\Users\\jayra\\venvs\\rndvi\\Scripts\\python scripts/prithvi_smoke.py
-"""
 import re
 import subprocess
 import sys
@@ -25,8 +10,8 @@ import torch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from rndvi.config import RUNS_DIR  # noqa: E402
-from rndvi.prithvi import MODEL_DIRS, load_prithvi, model_inputs, splice, token_activations  # noqa: E402
+from rndvi.config import RUNS_DIR
+from rndvi.prithvi import MODEL_DIRS, load_prithvi, model_inputs, splice, token_activations
 
 OUT = RUNS_DIR / "step07_smoke"
 MODEL_DIR = MODEL_DIRS["tiny-tl"]
@@ -50,7 +35,6 @@ def main():
     lines.append(f"Device: {device} ({torch.cuda.get_device_name(0) if device == 'cuda' else 'cpu'}), "
                  f"torch {torch.__version__}")
 
-    # 1. Official demo
     examples = sorted((MODEL_DIR / "examples").glob("*.tif"))
     demo_out = OUT / "official_demo"
     proc = subprocess.run([sys.executable, "inference.py", "--data_files", *map(str, examples),
@@ -61,7 +45,6 @@ def main():
     if proc.returncode != 0:
         lines.append(f"```\n{proc.stderr[-2000:]}\n```")
 
-    # 2. Our wrapper, single date
     tile, date_, lnglat, full_shape = read_example(examples[0])
     lines += ["", "## Our wrapper (single date)", "",
               f"Example {examples[0].name}: full raster {full_shape}, centre crop {tile.shape}; "
@@ -86,7 +69,6 @@ def main():
     lines.append(f"Identity splice at layer 5 leaves layer 11 unchanged: {np.allclose(same, acts[11], atol=1e-5)}; "
                  f"zeroing layer 5 changes it: {not np.allclose(zeroed, acts[11], atol=1e-3)}")
 
-    # Single-date masked reconstruction: trained should beat random init by a wide margin
     xt, t, loc = model_inputs(x, trained.encoder.patch_embed.proj.weight.device, dates, locs)
     losses = {}
     with torch.no_grad():
@@ -96,7 +78,6 @@ def main():
     lines.append(f"Masked-reconstruction loss at 75% masking, single date (normalized units): "
                  f"trained {losses['trained']:.3f}, random-init {losses['random-init']:.3f}")
 
-    # Preview of step 32: shift the date by half a year with pixels fixed
     shifted = token_activations(trained, x, [11], np.array([[date_[0], (date_[1] + 182 - 1) % 365 + 1]]), locs)[11]
     lines.append(f"Preview: day-of-year +182, pixels fixed; layer-11 relative change "
                  f"{np.linalg.norm(shifted - acts[11]) / np.linalg.norm(acts[11]):.3f}")

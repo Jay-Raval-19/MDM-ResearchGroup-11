@@ -1,9 +1,3 @@
-"""Illustrative endmember spectra and a synthetic patch generator.
-
-These are round-number surface reflectances (x 10,000) for teaching and for the
-Stage 0 metric check. Real endmembers come from the USGS Spectral Library in Stage 1.
-Band order: blue, green, red, nir, swir1, swir2.
-"""
 from __future__ import annotations
 
 import numpy as np
@@ -19,12 +13,6 @@ ENDMEMBERS = {
 
 def synthetic_patches(n: int = 2000, size: int = 4, seed: int = 0,
                       illumination=(0.6, 1.4), noise: float = 0.01) -> np.ndarray:
-    """Mixed-pixel patches: each patch blends two endmembers pixel by pixel.
-
-    Each patch also gets one illumination factor (shading or sun angle), and each
-    pixel gets 1% multiplicative sensor noise. Returns an array of shape
-    (n, 6, size, size).
-    """
     rng = np.random.default_rng(seed)
     E = np.array(list(ENDMEMBERS.values()), dtype=float)
     out = np.empty((n, E.shape[1], size, size))

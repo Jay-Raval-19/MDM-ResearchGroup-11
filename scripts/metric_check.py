@@ -1,11 +1,3 @@
-"""Stage 0 metric check: does the battery classify known formulas correctly?
-
-Runs every near-miss function through the full battery on synthetic mixed-pixel
-patches, then sweeps the NDVI leak to measure the method's detection limit.
-Writes runs/metric_check/report.md and results.csv.
-
-    python scripts/metric_check.py
-"""
 import csv
 import sys
 from datetime import date
@@ -16,10 +8,10 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from rndvi import indices as ix  # noqa: E402
-from rndvi.battery import alignment_cosines, elasticities, ratio_residual, score  # noqa: E402
-from rndvi.config import RUNS_DIR, THRESHOLDS  # noqa: E402
-from rndvi.spectra import synthetic_patches  # noqa: E402
+from rndvi import indices as ix
+from rndvi.battery import alignment_cosines, elasticities, ratio_residual, score
+from rndvi.config import RUNS_DIR, THRESHOLDS
+from rndvi.spectra import synthetic_patches
 
 N_PATCHES, PATCH_SIZE, SEED = 2000, 4, 0
 LEAKS = [0.0, 0.002, 0.005, 0.01, 0.02, 0.05, 0.1, 0.2]
@@ -44,7 +36,6 @@ def main():
         ok = passes(res["verdict"], expected, res["best"])
         rows.append({"function": name, "expected": expected, "pass": ok, **res})
 
-    # Detection limit: how big an NIR leak does the ratio residual catch?
     leak_rows = []
     for eps in LEAKS:
         f = ix.patch_mean(ix.leaky_ndvi(eps))
@@ -58,7 +49,6 @@ def main():
     caught = [r["eps"] for r in leak_rows if r["ratio_residual"] >= THRESHOLDS["ratio_residual"]]
     detection_limit = min(caught) if caught else None
 
-    # Aggregation: NDVI of the mean spectrum vs mean of per-pixel NDVI on mixed patches
     agg_gap = np.abs(ix.patch_mean(ix.ndvi)(x) - ix.index_of_mean(ix.ndvi)(x))
 
     with open(out_dir / "results.csv", "w", newline="") as fh:

@@ -1,9 +1,3 @@
-"""Closed-form spectral indices and the near-miss decoys used to validate the battery.
-
-Inputs are reflectance x 10,000 with the band axis at position 1, e.g. (N, 6, H, W).
-Formulas are evaluated on reflectance fractions (0-1), because SAVI's L = 0.5 and
-EVI's constants are defined on that scale.
-"""
 from __future__ import annotations
 
 from typing import Callable
@@ -20,25 +14,15 @@ def band(x: np.ndarray, name: str) -> np.ndarray:
 
 
 def normalized_difference(a: np.ndarray, b: np.ndarray) -> np.ndarray:
-    """(a - b) / (a + b), NaN unless both bands are positive.
-
-    Real HLS surface reflectance has about 0.5% of pixels at or below zero
-    (atmospheric-correction artifacts over water and deep terrain shadow). A
-    negative band gives impossible values such as NDVI > 1, so those pixels
-    have no index value."""
     ok = (a > 0) & (b > 0)
     with np.errstate(divide="ignore", invalid="ignore"):
         return np.where(ok, (a - b) / (a + b), np.nan)
 
 
 def pair_index(a: str, b: str) -> IndexFn:
-    """ND(a, b) as a function of a reflectance array."""
     return lambda x: normalized_difference(band(x, a), band(x, b))
 
 
-# Every pair of the six bands, with the standard name where one exists. The six pre-registered
-# indices come first so that v3 columns line up with the earlier runs; MNDWI and the eight unnamed
-# pairs follow. Unnamed pairs are labelled by initials (B, G, R, N = NIR, S1, S2).
 PAIR_TARGETS: dict[str, tuple[str, str]] = {
     "NDVI": ("nir", "red"),
     "NDWI": ("green", "nir"),
@@ -57,11 +41,10 @@ PAIR_TARGETS: dict[str, tuple[str, str]] = {
     "R-S2": ("red", "swir2"),
 }
 NAMED_PAIRS = ("NDVI", "NDWI", "NDMI", "NBR", "NGRDI", "NBR2", "MNDWI")
-CORE_PAIRS = ("NDVI", "NDWI", "NDMI", "NBR", "NGRDI", "NBR2")  # the v1/v2 pre-registered set
+CORE_PAIRS = ("NDVI", "NDWI", "NDMI", "NBR", "NGRDI", "NBR2")
 
 
 def pair_table(which: str = "all15") -> dict[str, tuple[IndexFn, str]]:
-    """label -> (per-pixel index function, expected battery class). `which`: all15 | core | named."""
     keys = {"all15": tuple(PAIR_TARGETS), "core": CORE_PAIRS, "named": NAMED_PAIRS}[which]
     return {k: (pair_index(*PAIR_TARGETS[k]), f"ND({PAIR_TARGETS[k][0]},{PAIR_TARGETS[k][1]})") for k in keys}
 
@@ -70,11 +53,11 @@ def ndvi(x):
     return normalized_difference(band(x, "nir"), band(x, "red"))
 
 
-def ndwi(x):  # McFeeters open-water index
+def ndwi(x):
     return normalized_difference(band(x, "green"), band(x, "nir"))
 
 
-def ndmi(x):  # Gao's NIR-SWIR1 index, also called NDWI in some literature
+def ndmi(x):
     return normalized_difference(band(x, "nir"), band(x, "swir1"))
 
 
@@ -109,17 +92,14 @@ def brightness(x):
 
 
 def leaky_ndvi(eps: float) -> IndexFn:
-    """NDVI plus a small NIR leak: looks like NDVI in direction, but is not degree-zero."""
     return lambda x: ndvi(x) + eps * band(x, "nir")
 
 
 def patch_mean(index_fn: IndexFn) -> IndexFn:
-    """Per-pixel index averaged over each patch: (N, 6, H, W) -> (N,)."""
     return lambda x: index_fn(x).reshape(x.shape[0], -1).mean(axis=1)
 
 
 def index_of_mean(index_fn: IndexFn) -> IndexFn:
-    """Index of the patch's mean spectrum: (N, 6, H, W) -> (N,)."""
     return lambda x: index_fn(x.reshape(x.shape[0], x.shape[1], -1).mean(axis=2))
 
 
@@ -127,12 +107,6 @@ brightness_patch = patch_mean(brightness)
 
 
 def near_miss_suite() -> dict[str, tuple[IndexFn, str]]:
-    """Patch-level functions with their correct verdicts, for the Stage 0 metric check.
-
-    An expected value of "ratio:<class>" means the verdict must be ratio-type in that
-    class; "not-ratio" means any verdict except ratio-type passes; anything else must
-    be the best-matching class.
-    """
     return {
         "NDVI (patch mean)": (patch_mean(ndvi), "ratio:ND(nir,red)"),
         "NDVI (of mean spectrum)": (index_of_mean(ndvi), "ratio:ND(nir,red)"),
